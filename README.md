@@ -106,7 +106,7 @@ one line on startup saying which two settings to turn on.
 ## Installation
 
 1. Build the plugin (see [Building](#building)) or download the release jar
-2. Place `packmerger-plugin-1.4.0.jar` into your server's `plugins/` folder
+2. Place `packmerger-plugin-1.4.3.jar` into your server's `plugins/` folder
 3. Start the server — the plugin generates `config.yml` and creates the `packs/`, `output/`, and `cache/` directories under `plugins/PackMerger/`
 4. Place your resource pack `.zip` files or unzipped pack folders into `plugins/PackMerger/packs/`
 5. Edit `plugins/PackMerger/config.yml` to configure priority order, upload provider, and distribution settings
@@ -121,7 +121,7 @@ one line on startup saying which two settings to turn on.
 The shaded jar (with all dependencies bundled) is output to:
 
 ```
-packmerger-plugin/build/libs/packmerger-plugin-1.4.0.jar
+packmerger-plugin/build/libs/packmerger-plugin-1.4.3.jar
 ```
 
 Requires Java 25 to compile.
