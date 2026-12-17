@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Minecraft 26.4 and 26.4.1 are in the pack-format registry** (format 104, read from both server jars).
+  Until now the drift check was skipped on 26.4 servers, and a generated `pack.mcmeta` declared
+  26.3's format 97.
+
+### Changed
+- Gradle wrapper 9.9.3.
+
 ## [1.4.3] - 2026-11-19
 
 ### Changed
