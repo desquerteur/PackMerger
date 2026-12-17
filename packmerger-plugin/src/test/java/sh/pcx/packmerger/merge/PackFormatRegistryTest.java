@@ -60,6 +60,23 @@ class PackFormatRegistryTest {
     }
 
     @Test
+    void forMinecraftVersion_prefixEndsAtANumberBoundary() {
+        // 26.10 is a later drop, not a patch of 26.1.
+        assertEquals(-1, PackFormatRegistry.forMinecraftVersion("26.10"));
+        assertEquals(-1, PackFormatRegistry.forMinecraftVersion("26.40.1"));
+        assertEquals(104, PackFormatRegistry.forMinecraftVersion("26.4-rc-1"));
+    }
+
+    @Test
+    void unknownVersionWarning_onlyForVersionsOutsideTheRegistry() {
+        assertNull(PackFormatRegistry.unknownVersionWarning("26.4.1"));
+        assertNull(PackFormatRegistry.unknownVersionWarning("26.1.2"));
+        String warning = PackFormatRegistry.unknownVersionWarning("27.1");
+        assertTrue(warning.contains("Minecraft 27.1"), warning);
+        assertTrue(warning.contains("format " + PackFormatRegistry.newestKnown()), warning);
+    }
+
+    @Test
     void classify_matchOnExactFormat() {
         assertEquals(PackFormatRegistry.Drift.MATCH,
                 PackFormatRegistry.classify(46, null, "1.21.4"));

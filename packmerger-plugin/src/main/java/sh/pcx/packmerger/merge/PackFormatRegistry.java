@@ -78,11 +78,33 @@ public final class PackFormatRegistry {
     public static int forMinecraftVersion(String mcVersion) {
         if (mcVersion == null) return -1;
         for (Entry e : TABLE) {
-            if (mcVersion.startsWith(e.minecraftPrefix())) {
+            if (matches(mcVersion, e.minecraftPrefix())) {
                 return e.packFormat();
             }
         }
         return -1;
+    }
+
+    /** Prefix match that ends at a number boundary, so "26.10" is not taken for "26.1". */
+    private static boolean matches(String mcVersion, String prefix) {
+        return mcVersion.startsWith(prefix)
+                && (mcVersion.length() == prefix.length()
+                        || !Character.isDigit(mcVersion.charAt(prefix.length())));
+    }
+
+    /**
+     * @param mcVersion the running Minecraft version
+     * @return the warning to log when the version is not in the registry, or
+     *         {@code null} when it is known
+     */
+    public static String unknownVersionWarning(String mcVersion) {
+        if (forMinecraftVersion(mcVersion) >= 0) return null;
+        Entry newest = TABLE.get(0);
+        return "This PackMerger version does not know the resource pack format of Minecraft " + mcVersion
+                + " (newest known: " + newest.minecraftPrefix() + " = format " + newest.packFormat() + ")."
+                + " Generated pack.mcmeta files will declare format " + newest.packFormat()
+                + ", which may be wrong, and the pack format check is skipped."
+                + " Update PackMerger, or put a pack.mcmeta with the right format into one of your packs.";
     }
 
     /** @return the newest pack format the registry knows (the first table entry) */

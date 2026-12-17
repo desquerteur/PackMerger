@@ -238,11 +238,13 @@ public class PackMergerBootstrap implements PackMergerApi {
         // Initialize components in dependency order
         mergeEngine = new PackMergeEngine(this);
         validator = new PackValidator(this);
-        // Surface pack-format registry coverage vs. the running server so an
-        // operator can spot when the server is newer than the registry knows
-        // (which silently disables the pack_format drift check).
+        // Surface pack-format registry coverage vs. the running server: a server newer
+        // than the registry gets a guessed format and no pack_format drift check.
         logger.debug(sh.pcx.packmerger.merge.PackFormatRegistry.describe()
                 + "; server reports Minecraft " + Bukkit.getMinecraftVersion());
+        String unknownVersion = sh.pcx.packmerger.merge.PackFormatRegistry
+                .unknownVersionWarning(Bukkit.getMinecraftVersion());
+        if (unknownVersion != null) logger.warning(unknownVersion);
         distributor = new PackDistributor(this);
         remotePackManager = new RemotePackManager(this);
         pluginPackManager = new PluginPackManager(this);
