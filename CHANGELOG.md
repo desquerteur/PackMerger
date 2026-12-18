@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-18
+
 ### Fixed
 - **Minecraft 26.4 and 26.4.1 are in the pack-format registry** (format 104, read from both server jars).
   Until now the drift check was skipped on 26.4 servers, and a generated `pack.mcmeta` declared
