@@ -270,4 +270,19 @@ class ModelMergeStrategyTest {
     void matches_modelsInsideOverlayDirectories() {
         assertTrue(strategy.matches("overlay_legacy/assets/minecraft/models/item/iron_sword.json"));
     }
+
+    @Test
+    void predicateCollision_isFound_whenNestedKeysAreInAnotherOrder() {
+        List<String> warnings = new ArrayList<>();
+        MergeContext ctx = new MergeContext("assets/minecraft/models/item/bow.json", "high", "low", warnings::add, null);
+        JsonObject high = JsonMerger.parseJson("""
+                { "overrides": [ { "predicate": { "pulling": 1, "custom_model_data": 5 }, "model": "high:bow" } ] }""");
+        JsonObject low = JsonMerger.parseJson("""
+                { "overrides": [ { "predicate": { "custom_model_data": 5, "pulling": 1 }, "model": "low:bow" } ] }""");
+
+        JsonArray overrides = strategy.merge(high, low, ctx).getAsJsonArray("overrides");
+        assertEquals(1, overrides.size());
+        assertEquals("high:bow", overrides.get(0).getAsJsonObject().get("model").getAsString());
+        assertEquals(1, warnings.size());
+    }
 }

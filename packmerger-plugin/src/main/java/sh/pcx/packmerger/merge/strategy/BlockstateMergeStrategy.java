@@ -5,7 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import sh.pcx.packmerger.merge.JsonMerger;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -34,6 +36,7 @@ public class BlockstateMergeStrategy implements MergeStrategy {
 
     private static final String MULTIPART_KEY = "multipart";
     private static final String WHEN_KEY = "when";
+    private static final String APPLY_KEY = "apply";
 
     private final Supplier<ModelPolicy> policy;
 
@@ -82,6 +85,7 @@ public class BlockstateMergeStrategy implements MergeStrategy {
 
         JsonArray highArr = highHasMultipart ? high.getAsJsonArray(MULTIPART_KEY) : new JsonArray();
         JsonArray lowArr = lowHasMultipart ? low.getAsJsonArray(MULTIPART_KEY) : new JsonArray();
+        warnOnCaseCollisions(highArr, lowArr, ctx);
         JsonArray merged = JsonMerger.concatArraysWithDedup(highArr, lowArr, BlockstateMergeStrategy::multipartIdentity);
         result.add(MULTIPART_KEY, merged);
         return result;
@@ -93,14 +97,40 @@ public class BlockstateMergeStrategy implements MergeStrategy {
     }
 
     /**
-     * Dedup key for a multipart case: the stringified {@code when} clause.
+     * Warns for every multipart case whose {@code when} both packs define with a
+     * different {@code apply}: the lower-priority case is dropped by the dedup.
+     * Identical duplicates are dropped without a warning.
+     */
+    private static void warnOnCaseCollisions(JsonArray high, JsonArray low, MergeContext ctx) {
+        if (ctx == null || high.size() == 0 || low.size() == 0) return;
+        Map<String, JsonElement> lowApply = new HashMap<>();
+        for (JsonElement el : low) {
+            String id = multipartIdentity(el);
+            if (id != null) lowApply.putIfAbsent(id, el.getAsJsonObject().get(APPLY_KEY));
+        }
+        for (JsonElement el : high) {
+            String id = multipartIdentity(el);
+            if (id == null || !lowApply.containsKey(id)) continue;
+            JsonElement highApply = el.getAsJsonObject().get(APPLY_KEY);
+            JsonElement dropped = lowApply.get(id);
+            if (Objects.equals(highApply, dropped)) continue;
+            ctx.warn("Blockstate multipart collision in " + ctx.path() + ": when "
+                    + el.getAsJsonObject().get(WHEN_KEY) + " is defined by both " + ctx.highLabel()
+                    + " and " + ctx.lowLabel() + "; " + ctx.highLabel() + " wins (higher priority), "
+                    + ctx.lowLabel() + "'s case dropped");
+        }
+    }
+
+    /**
+     * Dedup key for a multipart case: its {@code when} clause, independent of key
+     * order, so the same condition written in another order still counts as one.
      * Cases without a {@code when} (unconditional apply) are treated as unique.
      */
     private static String multipartIdentity(JsonElement element) {
         if (!element.isJsonObject()) return null;
         JsonObject obj = element.getAsJsonObject();
         if (!obj.has(WHEN_KEY)) return null;
-        return obj.get(WHEN_KEY).toString();
+        return JsonMerger.canonicalKey(obj.get(WHEN_KEY));
     }
 
     private static JsonObject copyWithout(JsonObject source, String excludedKey) {

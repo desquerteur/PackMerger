@@ -1,6 +1,5 @@
 package sh.pcx.packmerger.merge;
 
-import com.google.gson.JsonObject;
 import sh.pcx.packmerger.PackMergerBootstrap;
 import sh.pcx.packmerger.config.ConfigManager;
 import sh.pcx.packmerger.merge.strategy.AtlasMergeStrategy;
@@ -9,7 +8,6 @@ import sh.pcx.packmerger.merge.strategy.EquipmentMergeStrategy;
 import sh.pcx.packmerger.merge.strategy.FontMergeStrategy;
 import sh.pcx.packmerger.merge.strategy.ItemDefinitionMergeStrategy;
 import sh.pcx.packmerger.merge.strategy.LanguageMergeStrategy;
-import sh.pcx.packmerger.merge.strategy.MergeContext;
 import sh.pcx.packmerger.merge.strategy.MergeStrategy;
 import sh.pcx.packmerger.merge.strategy.ModelMergeStrategy;
 import sh.pcx.packmerger.merge.strategy.ModelPolicy;
@@ -96,9 +94,17 @@ public class PackMergeEngine {
         this.plugin = plugin;
         this.logger = plugin.getPluginLogger();
         // Read on every merge so /pm reload applies a changed merge.model-policy.
-        Supplier<ModelPolicy> modelPolicy = () -> plugin.getConfigManager().getModelPolicy();
+        this.mergeStrategies = defaultStrategies(() -> plugin.getConfigManager().getModelPolicy());
+    }
+
+    /**
+     * The JSON merge strategies in match order.
+     *
+     * @param modelPolicy read on every merge, so a changed policy applies without a restart
+     */
+    static List<MergeStrategy> defaultStrategies(Supplier<ModelPolicy> modelPolicy) {
         // Every assets/ pattern also matches the same path inside an overlay directory.
-        this.mergeStrategies = List.of(
+        return List.of(
                 new PackMcmetaMergeStrategy(),    // pack.mcmeta — overlays.entries concat dedup by directory, format range repair
                 new SoundsMergeStrategy(),        // sounds.json — checked before models/ to avoid shadowing
                 new ModelMergeStrategy(modelPolicy),      // models/**.json — overrides dedup by predicate, sorted by CMD; rest per model-policy
@@ -173,13 +179,10 @@ public class PackMergeEngine {
         File customMcmeta = new File(packsFolder, "pack.mcmeta");
         File customIcon = new File(packsFolder, "pack.png");
 
-        // Step 3: Merge all packs
-        // mergedFiles holds non-JSON (or non-mergeable) file contents keyed by normalized path
-        Map<String, byte[]> mergedFiles = new LinkedHashMap<>();
-        // mergedJson holds parsed JSON objects for files that get deep-merged instead of overwritten
-        Map<String, JsonObject> mergedJson = new LinkedHashMap<>();
+        // Step 3: Merge all packs in memory, keyed by normalized path
         // Provenance tracker: records which pack contributed each path
         MergeProvenance.Builder provenance = new MergeProvenance.Builder();
+        MergeAccumulator merged = new MergeAccumulator(mergeStrategies, provenance, logger::warning, logger::debug);
 
         // Process packs in REVERSE order (lowest priority first) so that higher-priority
         // packs overwrite lower-priority ones via map.put() for non-JSON files, or take
@@ -194,23 +197,21 @@ public class PackMergeEngine {
             }
 
             try {
-                int filesBefore = mergedFiles.size() + mergedJson.size();
+                int filesBefore = merged.size();
                 if (packFile.isDirectory()) {
-                    mergeDirectory(packFile, packFile.toPath(), mergedFiles, mergedJson, config.isStripJunkFiles(), packName, provenance);
+                    mergeDirectory(packFile.toPath(), merged, config.isStripJunkFiles(), packName);
                 } else if (packFile.getName().endsWith(".zip")) {
-                    mergeZip(packFile, mergedFiles, mergedJson, config.isStripJunkFiles(), packName, provenance);
+                    mergeZip(packFile, merged, config.isStripJunkFiles(), packName);
                 }
-                int filesAdded = (mergedFiles.size() + mergedJson.size()) - filesBefore;
+                int filesAdded = merged.size() - filesBefore;
                 logger.merge("Merged pack: " + packName + " (" + filesAdded + " new files)");
             } catch (Exception e) {
                 logger.warning("Failed to read pack: " + packName + " (skipping)", e);
             }
         }
 
-        // Step 4: Serialize merged JSON objects back into byte arrays and add them to mergedFiles
-        for (Map.Entry<String, JsonObject> entry : mergedJson.entrySet()) {
-            mergedFiles.put(entry.getKey(), JsonMerger.toJson(entry.getValue()).getBytes(StandardCharsets.UTF_8));
-        }
+        // Step 4: Serialize merged JSON objects back into bytes
+        Map<String, byte[]> mergedFiles = merged.toFiles();
 
         // Step 5: Apply custom overrides — these take precedence over everything
         if (customMcmeta.exists() && customMcmeta.isFile()) {
@@ -515,16 +516,14 @@ public class PackMergeEngine {
     }
 
     /**
-     * Merges all files from a zip archive into the merge maps.
+     * Feeds all files of a zip archive into the merge.
      *
-     * @param zipFile    the zip file to read
-     * @param mergedFiles map of normalized path &rarr; file bytes for non-mergeable files
-     * @param mergedJson  map of normalized path &rarr; parsed JSON for deep-mergeable files
-     * @param stripJunk   whether to skip junk/hidden files
+     * @param zipFile   the zip file to read
+     * @param merged    the merge pass the files go into
+     * @param stripJunk whether to skip junk/hidden files
      * @throws IOException if reading the zip fails
      */
-    private void mergeZip(File zipFile, Map<String, byte[]> mergedFiles, Map<String, JsonObject> mergedJson, boolean stripJunk,
-                          String packName, MergeProvenance.Builder provenance) throws IOException {
+    private void mergeZip(File zipFile, MergeAccumulator merged, boolean stripJunk, String packName) throws IOException {
         try (ZipFile zf = new ZipFile(zipFile)) {
             // Detect if all entries share a common root folder prefix (e.g. "MyPack/assets/...")
             // Many third-party packs are zipped with a wrapper folder that needs stripping
@@ -560,7 +559,7 @@ public class PackMergeEngine {
                     data = is.readAllBytes();
                 }
 
-                processFile(path, data, mergedFiles, mergedJson, packName, provenance);
+                merged.add(path, data, packName);
             }
         }
     }
@@ -625,17 +624,14 @@ public class PackMergeEngine {
     }
 
     /**
-     * Merges all files from an unzipped pack directory into the merge maps.
+     * Feeds all files of an unzipped pack directory into the merge.
      *
-     * @param baseDir     the root directory of the pack
-     * @param basePath    the root path used to compute relative paths
-     * @param mergedFiles map of normalized path &rarr; file bytes for non-mergeable files
-     * @param mergedJson  map of normalized path &rarr; parsed JSON for deep-mergeable files
-     * @param stripJunk   whether to skip junk/hidden files
+     * @param basePath  the root directory of the pack, used to compute relative paths
+     * @param merged    the merge pass the files go into
+     * @param stripJunk whether to skip junk/hidden files
      * @throws IOException if walking the directory tree fails
      */
-    private void mergeDirectory(File baseDir, Path basePath, Map<String, byte[]> mergedFiles, Map<String, JsonObject> mergedJson, boolean stripJunk,
-                                String packName, MergeProvenance.Builder provenance) throws IOException {
+    private void mergeDirectory(Path basePath, MergeAccumulator merged, boolean stripJunk, String packName) throws IOException {
         try (var stream = Files.walk(basePath)) {
             stream.filter(Files::isRegularFile).forEach(filePath -> {
                 try {
@@ -648,80 +644,12 @@ public class PackMergeEngine {
                     }
 
                     byte[] data = Files.readAllBytes(filePath);
-                    processFile(relativePath, data, mergedFiles, mergedJson, packName, provenance);
+                    merged.add(relativePath, data, packName);
                 } catch (IOException e) {
                     logger.warning("Failed to read file: " + filePath, e);
                 }
             });
         }
-    }
-
-    /**
-     * Routes a single file into the appropriate merge map based on its path.
-     *
-     * <p>If any registered {@link MergeStrategy} matches the path, the file is parsed
-     * as JSON and handled by that strategy. Otherwise it uses simple overwrite
-     * semantics — the higher-priority pack's version wins.</p>
-     *
-     * @param path        the normalized file path within the resource pack
-     * @param data        the raw file content bytes
-     * @param mergedFiles map for non-mergeable files (overwrite semantics)
-     * @param mergedJson  map for deep-mergeable JSON files
-     */
-    private void processFile(String path, byte[] data, Map<String, byte[]> mergedFiles, Map<String, JsonObject> mergedJson,
-                             String packName, MergeProvenance.Builder provenance) {
-        MergeStrategy strategy = findStrategy(path);
-        if (strategy == null) {
-            // Non-JSON or non-mergeable file: higher priority replaces lower priority (last write wins).
-            // Byte-identical copies are flagged so /pm conflicts does not list them.
-            byte[] previous = mergedFiles.put(path, data);
-            provenance.record(path, packName, null, false, previous != null && Arrays.equals(previous, data));
-            return;
-        }
-
-        String content = new String(data, StandardCharsets.UTF_8);
-        JsonObject newJson = JsonMerger.parseJson(content);
-        if (newJson == null) {
-            // Invalid JSON in a mergeable path — fall back to raw overwrite with a warning
-            logger.warning("Invalid JSON in mergeable file (using raw): " + path);
-            byte[] previous = mergedFiles.put(path, data);
-            provenance.record(path, packName, null, false, previous != null && Arrays.equals(previous, data));
-            return;
-        }
-
-        JsonObject existing = mergedJson.get(path);
-        if (existing != null) {
-            // Already saw this file from a lower-priority pack — apply strategy merge.
-            // Warnings and notes go to the console and into the provenance record,
-            // so /pm inspect shows which packs collided and what was rewritten.
-            MergeContext ctx = new MergeContext(path, packName, provenance.winnerOf(path),
-                    msg -> {
-                        logger.warning(msg);
-                        provenance.warn(path, msg);
-                    },
-                    msg -> {
-                        logger.debug("Merge note for " + path + ": " + msg);
-                        provenance.note(path, msg);
-                    });
-            mergedJson.put(path, strategy.merge(newJson, existing, ctx));
-            provenance.record(path, packName, strategy.name(), true);
-            logger.debug("JSON merged (" + strategy.name() + "): " + path);
-        } else {
-            // First occurrence — store as-is
-            mergedJson.put(path, newJson);
-            provenance.record(path, packName, strategy.name(), false);
-        }
-    }
-
-    /**
-     * Finds the first registered strategy that matches the given path, or {@code null}
-     * if no strategy applies (in which case the file uses simple overwrite semantics).
-     */
-    private MergeStrategy findStrategy(String path) {
-        for (MergeStrategy s : mergeStrategies) {
-            if (s.matches(path)) return s;
-        }
-        return null;
     }
 
     /**

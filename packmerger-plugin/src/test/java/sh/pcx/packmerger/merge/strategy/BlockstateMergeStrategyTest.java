@@ -1,5 +1,7 @@
 package sh.pcx.packmerger.merge.strategy;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
@@ -103,5 +105,33 @@ class BlockstateMergeStrategyTest {
     @Test
     void matches_blockstatesInsideOverlayDirectories() {
         assertTrue(strategy.matches("ov_1_21/assets/minecraft/blockstates/stone.json"));
+    }
+
+    @Test
+    void multipartSameWhen_inAnotherKeyOrder_isOneCase_andWarns() {
+        List<String> warnings = new ArrayList<>();
+        MergeContext ctx = new MergeContext("assets/minecraft/blockstates/fence.json", "high", "low", warnings::add, null);
+        JsonObject high = JsonMerger.parseJson("""
+                { "multipart": [ { "when": { "north": "true", "east": "false" }, "apply": { "model": "high:post" } } ] }""");
+        JsonObject low = JsonMerger.parseJson("""
+                { "multipart": [ { "when": { "east": "false", "north": "true" }, "apply": { "model": "low:post" } } ] }""");
+
+        JsonArray cases = strategy.merge(high, low, ctx).getAsJsonArray("multipart");
+        assertEquals(1, cases.size());
+        assertEquals("high:post", cases.get(0).getAsJsonObject().getAsJsonObject("apply").get("model").getAsString());
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("high") && warnings.get(0).contains("low"), warnings.get(0));
+    }
+
+    @Test
+    void multipartIdenticalDuplicate_isDroppedWithoutWarning() {
+        List<String> warnings = new ArrayList<>();
+        MergeContext ctx = new MergeContext("assets/minecraft/blockstates/fence.json", "high", "low", warnings::add, null);
+        String file = """
+                { "multipart": [ { "when": { "north": "true" }, "apply": { "model": "shared:side" } } ] }""";
+
+        JsonArray cases = strategy.merge(JsonMerger.parseJson(file), JsonMerger.parseJson(file), ctx).getAsJsonArray("multipart");
+        assertEquals(1, cases.size());
+        assertTrue(warnings.isEmpty(), warnings.toString());
     }
 }

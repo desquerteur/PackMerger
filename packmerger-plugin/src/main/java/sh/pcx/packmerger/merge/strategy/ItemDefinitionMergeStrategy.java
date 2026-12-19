@@ -3,6 +3,7 @@ package sh.pcx.packmerger.merge.strategy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import sh.pcx.packmerger.merge.JsonMerger;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -225,16 +226,20 @@ public class ItemDefinitionMergeStrategy implements MergeStrategy {
         return false;
     }
 
-    /** {@code when} values of a select case keyed by their JSON form; empty if malformed. */
+    /**
+     * {@code when} values of a select case keyed by their JSON form, independent of
+     * object key order (a component value written in another order is the same
+     * value to the client); empty if malformed.
+     */
     private static Map<String, JsonElement> whenValues(JsonElement selectCase) {
         Map<String, JsonElement> out = new java.util.LinkedHashMap<>();
         if (!selectCase.isJsonObject()) return out;
         JsonElement when = selectCase.getAsJsonObject().get(WHEN);
         if (when == null) return out;
         if (when.isJsonArray()) {
-            for (JsonElement v : when.getAsJsonArray()) out.putIfAbsent(v.toString(), v);
+            for (JsonElement v : when.getAsJsonArray()) out.putIfAbsent(JsonMerger.canonicalKey(v), v);
         } else {
-            out.put(when.toString(), when);
+            out.put(JsonMerger.canonicalKey(when), when);
         }
         return out;
     }

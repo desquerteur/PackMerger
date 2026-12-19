@@ -177,12 +177,7 @@ public class ModelMergeStrategy implements MergeStrategy {
      * written with different whitespace/key orderings still compare equal.
      */
     private static String canonicalPredicate(JsonObject predicate) {
-        StringBuilder sb = new StringBuilder("{");
-        predicate.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(e -> sb.append(e.getKey()).append('=').append(e.getValue().toString()).append(';'));
-        sb.append('}');
-        return sb.toString();
+        return JsonMerger.canonicalKey(predicate);
     }
 
     /**

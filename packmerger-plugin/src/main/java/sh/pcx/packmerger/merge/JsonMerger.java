@@ -95,6 +95,46 @@ public class JsonMerger {
     }
 
     /**
+     * A string form of {@code element} that ignores object key order (at every depth),
+     * so two packs that write the same condition with keys in a different order
+     * produce the same dedup key. Array order is kept.
+     */
+    public static String canonicalKey(JsonElement element) {
+        StringBuilder sb = new StringBuilder();
+        appendCanonical(element, sb);
+        return sb.toString();
+    }
+
+    private static void appendCanonical(JsonElement element, StringBuilder sb) {
+        if (element == null || element.isJsonNull()) {
+            sb.append("null");
+        } else if (element.isJsonObject()) {
+            sb.append('{');
+            boolean first = true;
+            java.util.TreeMap<String, JsonElement> sorted = new java.util.TreeMap<>();
+            for (Map.Entry<String, JsonElement> e : element.getAsJsonObject().entrySet()) sorted.put(e.getKey(), e.getValue());
+            for (Map.Entry<String, JsonElement> e : sorted.entrySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append(new JsonPrimitive(e.getKey())).append(':');
+                appendCanonical(e.getValue(), sb);
+            }
+            sb.append('}');
+        } else if (element.isJsonArray()) {
+            sb.append('[');
+            boolean first = true;
+            for (JsonElement e : element.getAsJsonArray()) {
+                if (!first) sb.append(',');
+                first = false;
+                appendCanonical(e, sb);
+            }
+            sb.append(']');
+        } else {
+            sb.append(element);
+        }
+    }
+
+    /**
      * Parses a JSON string into a {@link JsonObject}.
      *
      * @param json the JSON string to parse

@@ -274,4 +274,19 @@ class ItemDefinitionMergeStrategyTest {
         assertEquals(high, strategy.merge(high, low, ctx));
         assertEquals(1, warnings.size());
     }
+
+    @Test
+    void select_objectWhenValue_inAnotherKeyOrder_isTheSameCase() {
+        JsonObject high = json("""
+                { "model": { "type": "minecraft:select", "property": "minecraft:component", "component": "minecraft:custom_data",
+                  "cases": [ { "when": { "id": "ruby", "tier": 2 }, "model": { "type": "model", "model": "oraxen:item/ruby" } } ] } }""");
+        JsonObject low = json("""
+                { "model": { "type": "minecraft:select", "property": "minecraft:component", "component": "minecraft:custom_data",
+                  "cases": [ { "when": { "tier": 2, "id": "ruby" }, "model": { "type": "model", "model": "ia:item/ruby" } } ] } }""");
+
+        JsonArray cases = strategy.merge(high, low, ctx).getAsJsonObject("model").getAsJsonArray("cases");
+        assertEquals(1, cases.size(), cases.toString());
+        assertEquals("oraxen:item/ruby", cases.get(0).getAsJsonObject().getAsJsonObject("model").get("model").getAsString());
+        assertEquals(1, warnings.size(), warnings.toString());
+    }
 }

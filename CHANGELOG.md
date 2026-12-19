@@ -6,6 +6,21 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A broken JSON file in a higher-priority pack no longer loses to a lower pack.** In a mergeable
+  path (lang, models, blockstates, …) a higher-priority file that is not valid JSON was replaced by
+  the lower packs' merged JSON after the merge, while `/pm inspect` named the higher pack as the
+  winner. It now wins whole, as the docs say, and shows up in `/pm conflicts`. The warning says the
+  file is malformed and that it replaces the lower-priority versions. A valid file above it merges
+  again from there, without the content below the malformed layer, and a second warning says so.
+- **Duplicate conditions written with keys in another order are recognised.** Blockstate multipart
+  `when` clauses, model override predicates (now at every depth) and item-definition select values
+  compare by content, not key order, so the higher-priority pack wins instead of both copies being
+  kept (stacked multipart models, or select cases the client rejects as duplicates).
+- **Blockstate multipart collisions are reported.** When two packs give the same `when` a different
+  `apply`, the dropped lower-priority case is now a warning that names both packs, like model
+  CustomModelData collisions.
+
 ## [1.4.4] - 2026-12-18
 
 ### Fixed
